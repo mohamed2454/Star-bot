@@ -1,3 +1,5 @@
+import asyncio
+import io
 import os
 import random
 import sqlite3
@@ -5,6 +7,7 @@ import time
 
 import discord
 from discord.ext import commands
+from PIL import Image, ImageDraw
 
 
 def load_env(path: str = ".env"):
@@ -27,7 +30,7 @@ os.chdir(os.path.dirname(os.path.abspath(__file__)))
 PREFIX = "--"
 COLOR = 0x8A2BE2  # بنفسجي
 WELCOME_IMAGE = os.getenv("WELCOME_IMAGE", "")  # رابط صورة الترحيب
-XP_COOLDOWN = 120  # ثانية بين كل مرة تتحسب فيها XP
+XP_COOLDOWN = 60  # ثانية بين كل مرة تتحسب فيها XP
 
 # ---------------- قاعدة البيانات ----------------
 db = sqlite3.connect("bot.db")
@@ -153,6 +156,24 @@ async def on_ready():
 
 
 # ---------------- الترحيب ----------------
+AVATAR_CENTER = (1173, 383)  # مكان دايرة "صورة العضو" في البانر
+AVATAR_RADIUS = 142
+
+
+def build_welcome(bg_path: str, avatar_bytes: bytes) -> io.BytesIO:
+    bg = Image.open(bg_path).convert("RGBA")
+    d = AVATAR_RADIUS * 2
+    avatar = Image.open(io.BytesIO(avatar_bytes)).convert("RGBA").resize((d, d), Image.LANCZOS)
+    mask = Image.new("L", (d * 4, d * 4), 0)
+    ImageDraw.Draw(mask).ellipse((0, 0, d * 4 - 1, d * 4 - 1), fill=255)
+    mask = mask.resize((d, d), Image.LANCZOS)
+    cx, cy = AVATAR_CENTER
+    bg.paste(avatar, (cx - AVATAR_RADIUS, cy - AVATAR_RADIUS), mask)
+    out = io.BytesIO()
+    bg.convert("RGB").save(out, "PNG")
+    out.seek(0)
+    return out
+
 @bot.event
 async def on_member_join(member: discord.Member):
     ch_id = get_setting(member.guild.id, "welcome_channel")
@@ -164,14 +185,21 @@ async def on_member_join(member: discord.Member):
         description=f"نورتنا يا {member.mention}\nأنت العضو رقم **{member.guild.member_count}**",
         color=COLOR,
     )
-    embed.set_thumbnail(url=member.display_avatar.url)
     file = None
     if WELCOME_IMAGE.startswith("http"):
+        embed.set_thumbnail(url=member.display_avatar.url)
         embed.set_image(url=WELCOME_IMAGE)
     elif WELCOME_IMAGE and os.path.exists(WELCOME_IMAGE):
-        # صورة محلية جنب الملفات (مثلاً welcome.png)
-        file = discord.File(WELCOME_IMAGE, filename="welcome.png")
-        embed.set_image(url="attachment://welcome.png")
+        try:
+            avatar_bytes = await member.display_avatar.replace(size=512, static_format="png").read()
+            buf = await asyncio.to_thread(build_welcome, WELCOME_IMAGE, avatar_bytes)
+            file = discord.File(buf, filename="welcome.png")
+            embed.set_image(url="attachment://welcome.png")
+        except Exception as e:
+            print("welcome image error:", e)
+            embed.set_thumbnail(url=member.display_avatar.url)
+    else:
+        embed.set_thumbnail(url=member.display_avatar.url)
     await channel.send(content=member.mention, embed=embed, file=file)
 
 
