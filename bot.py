@@ -27,7 +27,7 @@ os.chdir(os.path.dirname(os.path.abspath(__file__)))
 PREFIX = "--"
 COLOR = 0x8A2BE2  # بنفسجي
 WELCOME_IMAGE = os.getenv("WELCOME_IMAGE", "")  # رابط صورة الترحيب
-XP_COOLDOWN = 60  # ثانية بين كل مرة تتحسب فيها XP
+XP_COOLDOWN = 120  # ثانية بين كل مرة تتحسب فيها XP
 
 # ---------------- قاعدة البيانات ----------------
 db = sqlite3.connect("bot.db")
